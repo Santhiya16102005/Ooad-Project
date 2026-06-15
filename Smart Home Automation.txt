@@ -1,0 +1,139 @@
+#define BLYNK_TEMPLATE_ID "TMPL3XnaRfOIQ"
+#define BLYNK_TEMPLATE_NAME "Smart Home Automation"
+#define BLYNK_AUTH_TOKEN "PzuLCWMCpf28ZCaKPpR_1DCalUak-CSb"
+
+#include <WiFi.h>
+#include <BlynkSimpleEsp32.h>
+#include <Wire.h>
+#include <Adafruit_GFX.h>
+#include <Adafruit_SSD1306.h>
+#define RELAY_FAN   13
+#define RELAY_LIGHT 12
+#define PIR_SENSOR  14
+#define SDA_PIN     21
+#define SCL_PIN     22
+#define SCREEN_WIDTH 128
+#define SCREEN_HEIGHT 64
+Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, -1);
+char ssid[] = "wifi";     
+char pass[] = "123456789";
+#define VPIN_FAN       V1
+#define VPIN_LIGHT     V2
+#define VPIN_FAN_ST    V3
+#define VPIN_LIGHT_ST  V4
+#define VPIN_MODE      V5   
+
+BlynkTimer timer;
+bool fanState = false;
+bool lightState = false;
+bool autoMode = true; 
+unsigned long lastMotionTime = 0;
+const unsigned long motionHoldTime = 10000; 
+void updateDisplay() {
+  display.clearDisplay();
+  display.setTextSize(1);
+  display.setTextColor(SSD1306_WHITE);
+
+  display.setCursor(0, 0);
+  display.print("Smart Home System");
+
+  display.setCursor(0, 15);
+  display.print("Fan: ");
+  display.println(fanState ? "ON " : "OFF");
+
+  display.setCursor(0, 30);
+  display.print("Light: ");
+  display.println(lightState ? "ON " : "OFF");
+
+  display.setCursor(0, 45);
+  display.print("Mode: ");
+  display.println(autoMode ? "AUTO" : "MANUAL");
+
+  display.display();
+}
+void updateBlynkStatus() {
+  Blynk.virtualWrite(VPIN_FAN_ST, fanState ? "Fan ON" : "Fan OFF");
+  Blynk.virtualWrite(VPIN_LIGHT_ST, lightState ? "Light ON" : "Light OFF");
+}
+
+BLYNK_WRITE(VPIN_FAN) {
+  if (!autoMode) {  
+    fanState = param.asInt();
+    digitalWrite(RELAY_FAN, fanState ? LOW : HIGH);
+    updateDisplay();
+    updateBlynkStatus();
+  } else {
+    Blynk.virtualWrite(VPIN_FAN, fanState); 
+  }
+}
+
+BLYNK_WRITE(VPIN_LIGHT) {
+  if (!autoMode) { 
+    lightState = param.asInt();
+    digitalWrite(RELAY_LIGHT, lightState ? LOW : HIGH);
+    updateDisplay();
+    updateBlynkStatus();
+  } else {
+    Blynk.virtualWrite(VPIN_LIGHT, lightState);
+  }
+}
+
+BLYNK_WRITE(VPIN_MODE) {
+  autoMode = param.asInt();
+  updateDisplay();
+
+  if (autoMode) {
+    Serial.println("Switched to AUTO mode");
+  } else {
+    Serial.println("Switched to MANUAL mode");
+  }
+}
+
+void handleMotion() {
+  if (autoMode) {
+    int motionDetected = digitalRead(PIR_SENSOR);
+    if (motionDetected) {
+      lastMotionTime = millis();
+      fanState = true;
+      lightState = true;
+      digitalWrite(RELAY_FAN, LOW);
+      digitalWrite(RELAY_LIGHT, LOW);
+      Blynk.virtualWrite(VPIN_FAN, 1);
+      Blynk.virtualWrite(VPIN_LIGHT, 1);
+      updateDisplay();
+      updateBlynkStatus();
+    }
+
+    if (millis() - lastMotionTime > motionHoldTime) {
+      fanState = false;
+      lightState = false;
+      digitalWrite(RELAY_FAN, HIGH);
+      digitalWrite(RELAY_LIGHT, HIGH);
+      Blynk.virtualWrite(VPIN_FAN, 0);
+      Blynk.virtualWrite(VPIN_LIGHT, 0);
+      updateDisplay();
+      updateBlynkStatus();
+    }
+  }
+}
+
+void setup() {
+  Serial.begin(115200);
+
+  pinMode(RELAY_FAN, OUTPUT);
+  pinMode(RELAY_LIGHT, OUTPUT);
+  pinMode(PIR_SENSOR, INPUT);
+  digitalWrite(RELAY_FAN, HIGH);
+  digitalWrite(RELAY_LIGHT, HIGH);
+  Wire.begin(SDA_PIN, SCL_PIN);
+  display.begin(SSD1306_SWITCHCAPVCC, 0x3C);
+  display.clearDisplay();
+  display.display();
+  Blynk.begin(BLYNK_AUTH_TOKEN, ssid, pass);
+  updateDisplay();
+  timer.setInterval(500L, handleMotion);
+}
+void loop() {
+  Blynk.run();
+  timer.run();
+}
